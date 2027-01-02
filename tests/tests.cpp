@@ -79,6 +79,55 @@ void test_morton2d()
 	assert(m16.incX().incY() == morton2d<uint16_t>(1, 1));
 	assert(morton2d<uint16_t>(1, 1).decX().decY() == morton2d<uint16_t>(0, 0));
 
+	//Bit-by-bit verification across 11-bit LUT range, chunk boundaries, and narrower key types
+	auto ref_encode2 = [](uint32_t cx, uint32_t cy) -> uint64_t {
+		uint64_t out = 0;
+		for (int b = 0; b < 32; ++b)
+		{
+			out |= (static_cast<uint64_t>((cx >> b) & 1u) << (2 * b + 1));
+			out |= (static_cast<uint64_t>((cy >> b) & 1u) << (2 * b));
+		}
+		return out;
+	};
+
+	for (uint32_t i = 0; i < 2048; ++i)
+	{
+		assert(morton2(i, 0).key == ref_encode2(i, 0));
+		assert(morton2(0, i).key == ref_encode2(0, i));
+		assert(morton2(i, 2047u - i).key == ref_encode2(i, 2047u - i));
+#ifndef USE_BMI2
+		if (i < 256)
+		{
+			assert(morton2::morton2d_256(i, 255u - i).key == ref_encode2(i, 255u - i));
+		}
+#endif
+	}
+
+	for (int b = 0; b < 32; ++b)
+	{
+		uint32_t bit = 1u << b;
+		assert(morton2(bit, 0).key == ref_encode2(bit, 0));
+		assert(morton2(0, bit).key == ref_encode2(0, bit));
+		uint64_t dx, dy;
+		morton2(bit, bit).decode(dx, dy);
+		assert(dx == bit && dy == bit);
+	}
+
+	const uint32_t edges2[] = {
+		0u, 1u, 255u, 256u, 0x7FFu, 0x800u, 0xFFFFu,
+		0x3FFFFFu, 0x400000u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu
+	};
+	for (uint32_t ex : edges2)
+	{
+		for (uint32_t ey : edges2)
+		{
+			uint64_t expected = ref_encode2(ex, ey);
+			assert(morton2(ex, ey).key == expected);
+			assert(morton2d<uint32_t>(ex, ey).key == static_cast<uint32_t>(expected));
+			assert(morton2d<uint16_t>(ex, ey).key == static_cast<uint16_t>(expected));
+		}
+	}
+
 }
 
 void test_morton3d()
@@ -160,6 +209,65 @@ void test_morton3d()
 	morton3d<uint16_t> m16 = morton3d<uint16_t>(0, 0, 0);
 	assert(m16.incX().incY().incZ() == morton3d<uint16_t>(1, 1, 1));
 	assert(morton3d<uint16_t>(1, 1, 1).decX().decY().decZ() == morton3d<uint16_t>(0, 0, 0));
+
+	//Bit-by-bit verification across 11-bit LUT range, chunk boundaries, bit 63, and narrower key types
+	auto ref_encode3 = [](uint32_t cx, uint32_t cy, uint32_t cz) -> uint64_t {
+		uint64_t out = 0;
+		for (int b = 0; b < 21; ++b)
+		{
+			out |= (static_cast<uint64_t>((cx >> b) & 1u) << (3 * b + 2));
+			out |= (static_cast<uint64_t>((cy >> b) & 1u) << (3 * b + 1));
+			out |= (static_cast<uint64_t>((cz >> b) & 1u) << (3 * b));
+		}
+		out |= (static_cast<uint64_t>((cz >> 21) & 1u) << 63);
+		return out;
+	};
+
+	for (uint32_t i = 0; i < 2048; ++i)
+	{
+		assert(morton3(i, 0, 0).key == ref_encode3(i, 0, 0));
+		assert(morton3(0, i, 0).key == ref_encode3(0, i, 0));
+		assert(morton3(0, 0, i).key == ref_encode3(0, 0, i));
+		assert(morton3(i, 2047u - i, i ^ 0x555u).key == ref_encode3(i, 2047u - i, i ^ 0x555u));
+#ifndef USE_BMI2
+		if (i < 256)
+		{
+			assert(morton3::morton3d_256(i, 255u - i, i ^ 0x55u).key == ref_encode3(i, 255u - i, i ^ 0x55u));
+		}
+#endif
+	}
+
+	for (int b = 0; b < 22; ++b)
+	{
+		uint32_t bit = 1u << b;
+		assert(morton3(bit, 0, 0).key == ref_encode3(bit, 0, 0));
+		assert(morton3(0, bit, 0).key == ref_encode3(0, bit, 0));
+		assert(morton3(0, 0, bit).key == ref_encode3(0, 0, bit));
+		if (b < 21)
+		{
+			uint64_t dx, dy, dz;
+			morton3(bit, bit, bit).decode(dx, dy, dz);
+			assert(dx == bit && dy == bit && dz == bit);
+		}
+	}
+
+	const uint32_t edges3[] = {
+		0u, 1u, 255u, 256u, 0x7FFu, 0x800u, 0xFFFFu,
+		0x1FFFFFu, 0x200000u, 0x3FFFFFu, 0xFFFFFFFFu
+	};
+	for (uint32_t ex : edges3)
+	{
+		for (uint32_t ey : edges3)
+		{
+			for (uint32_t ez : edges3)
+			{
+				uint64_t expected = ref_encode3(ex, ey, ez);
+				assert(morton3(ex, ey, ez).key == expected);
+				assert(morton3d<uint32_t>(ex, ey, ez).key == static_cast<uint32_t>(expected));
+				assert(morton3d<uint16_t>(ex, ey, ez).key == static_cast<uint16_t>(expected));
+			}
+		}
+	}
 
 }
 
